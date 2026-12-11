@@ -17,7 +17,7 @@ mod blocks;
 use anyhow::{Context, Result};
 use blocks::{layout, total_rows, Blocks, Shown};
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
-use ratatui::layout::Position;
+use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Style};
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -80,9 +80,20 @@ fn encode_mouse(b: u16, x: u16, y: u16, press: bool, encoding: vt100::MouseProto
 
 /// Splits the input: scroll keys and the wheel scroll the view; the mouse
 /// goes to the program when it asked for it; the rest goes to the shell.
-fn read_input(input: &[u8], page: isize, mouse: Option<vt100::MouseProtocolEncoding>) -> Input {
+/// `origin`: where eyeline's area starts on the screen (the padding);
+/// mouse positions given to programs are counted from there.
+fn read_input(input: &[u8], page: isize, mouse: Option<vt100::MouseProtocolEncoding>, origin: (u16, u16)) -> Input {
     // (key, +1 = down, back to older blocks)
-    const KEYS: [(&[u8], isize); 4] = [(b"\x1b[5;2~", -1), (b"\x1b[6;2~", 1), (b"\x1b[5;3~", -1), (b"\x1b[6;3~", 1)];
+    // Shift or Alt with PgUp/PgDn as xterm-like terminals send them, and Alt
+    // as the Linux console sends it (ESC before the key).
+    const KEYS: [(&[u8], isize); 6] = [
+        (b"\x1b[5;2~", -1),
+        (b"\x1b[6;2~", 1),
+        (b"\x1b[5;3~", -1),
+        (b"\x1b[6;3~", 1),
+        (b"\x1b\x1b[5~", -1),
+        (b"\x1b\x1b[6~", 1),
+    ];
     let mut out = Input::default();
     let mut i = 0;
     'outer: while i < input.len() {
@@ -96,7 +107,12 @@ fn read_input(input: &[u8], page: isize, mouse: Option<vt100::MouseProtocolEncod
         if let Some((b, x, y, press, len)) = sgr_mouse(&input[i..]) {
             i += len;
             match mouse {
-                Some(encoding) => out.rest.extend(encode_mouse(b, x, y, press, encoding)),
+                Some(encoding) => {
+                    // Clicks in the padding go nowhere.
+                    if x > origin.0 && y > origin.1 {
+                        out.rest.extend(encode_mouse(b, x - origin.0, y - origin.1, press, encoding));
+                    }
+                }
                 None if b & !0b11100 == 64 => out.scroll -= 3, // wheel up: newer
                 None if b & !0b11100 == 65 => out.scroll += 3, // wheel down: older
                 None => {}
@@ -108,6 +124,27 @@ fn read_input(input: &[u8], page: isize, mouse: Option<vt100::MouseProtocolEncod
         i += 1;
     }
     out
+}
+
+/// Empty columns left and right, rows top and bottom, around everything
+/// eyeline draws. `EYELINE_PADDING` sets it ("2,1" or one number for
+/// both); the default is 2,1 on the Linux console (whose text otherwise
+/// runs to the edge of the screen) and none elsewhere.
+fn padding(console: bool) -> (u16, u16) {
+    let parsed = std::env::var("EYELINE_PADDING").ok().and_then(|v| {
+        let mut parts = v.split(',').map(|p| p.trim().parse::<u16>().ok());
+        let x = parts.next()??;
+        let y = parts.next().map_or(Some(x), |p| p)?;
+        Some((x, y))
+    });
+    parsed.unwrap_or(if console { (2, 1) } else { (0, 0) })
+}
+
+/// The area inside the padding, shrinking the padding on a tiny screen.
+fn inner(width: u16, height: u16, (px, py): (u16, u16)) -> Rect {
+    let px = px.min(width.saturating_sub(1) / 2);
+    let py = py.min(height.saturating_sub(1) / 2);
+    Rect::new(px, py, width - 2 * px, height - 2 * py)
 }
 
 fn main() -> Result<()> {
@@ -125,7 +162,11 @@ fn main() -> Result<()> {
 }
 
 fn run(terminal: &mut ratatui::DefaultTerminal, shell: &str) -> Result<()> {
-    let area = terminal.size()?;
+    let console = std::env::var("TERM").is_ok_and(|t| t == "linux");
+    let pad = padding(console);
+    let size = terminal.size()?;
+    let mut outer = (size.width, size.height);
+    let mut area = inner(outer.0, outer.1, pad);
     let (mut cols, mut rows) = (area.width, area.height);
     let pty = native_pty_system()
         .openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
@@ -199,7 +240,7 @@ fn run(terminal: &mut ratatui::DefaultTerminal, shell: &str) -> Result<()> {
                                 .screen()
                                 .filter(|s| s.mouse_protocol_mode() != vt100::MouseProtocolMode::None)
                                 .map(|s| s.mouse_protocol_encoding());
-                            let input = read_input(&bytes, rows.saturating_sub(2).max(1) as isize, mouse);
+                            let input = read_input(&bytes, rows.saturating_sub(2).max(1) as isize, mouse, (area.x, area.y));
                             if input.scroll != 0 {
                                 offset = (offset as isize + input.scroll).max(0) as usize;
                                 dirty = true;
@@ -227,8 +268,10 @@ fn run(terminal: &mut ratatui::DefaultTerminal, shell: &str) -> Result<()> {
         if let Ok(Some(_)) = child.try_wait() {
             return Ok(());
         }
-        let area = terminal.size()?;
-        if (area.width, area.height) != (cols, rows) {
+        let size = terminal.size()?;
+        if (size.width, size.height) != outer {
+            outer = (size.width, size.height);
+            area = inner(outer.0, outer.1, pad);
             (cols, rows) = (area.width, area.height);
             pty.master.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })?;
             blocks.resize(rows, cols);
@@ -274,26 +317,30 @@ fn run(terminal: &mut ratatui::DefaultTerminal, shell: &str) -> Result<()> {
         }
         last_total = total;
         offset = offset.min(total.saturating_sub(rows as usize));
-        draw(terminal, &mut blocks, offset)?;
+        draw(terminal, &mut blocks, offset, console, pad)?;
     }
 }
 
-fn draw(terminal: &mut ratatui::DefaultTerminal, blocks: &mut Blocks, offset: usize) -> Result<()> {
+/// `console`: running on the Linux console (TERM=linux), where the font may
+/// lack "⋯" and there is no mouse wheel.
+fn draw(terminal: &mut ratatui::DefaultTerminal, blocks: &mut Blocks, offset: usize, console: bool, pad: (u16, u16)) -> Result<()> {
     terminal.draw(|frame| {
-        let area = frame.area();
+        let full = frame.area();
+        let area = inner(full.width, full.height, pad);
         let width = area.width;
+        let (x0, y0) = (area.x, area.y);
         let alternate = blocks.live().screen().is_some_and(|s| s.alternate_screen());
         if alternate && offset == 0 {
             // A full-screen program: drawn exactly as it draws itself.
             let live = blocks.live();
             let rows: Vec<_> = (0..area.height).map(|r| live.screen_row(r)).collect();
             for (y, row) in rows.iter().enumerate() {
-                put_row(frame.buffer_mut(), y as u16, width, row);
+                put_row(frame.buffer_mut(), x0, y0 + y as u16, width, row);
             }
             let screen = blocks.live().screen().unwrap();
             if !screen.hide_cursor() {
                 let (r, c) = screen.cursor_position();
-                frame.set_cursor_position(Position::new(c, r));
+                frame.set_cursor_position(Position::new(x0 + c.min(width.saturating_sub(1)), y0 + r.min(area.height.saturating_sub(1))));
             }
             return;
         }
@@ -303,21 +350,26 @@ fn draw(terminal: &mut ratatui::DefaultTerminal, blocks: &mut Blocks, offset: us
         let hide = blocks.live().screen().is_some_and(|s| s.hide_cursor());
         let mut cursor = None;
         for (y, item) in shown.iter().enumerate() {
-            let y = y as u16;
+            let y = y0 + y as u16;
             match item {
                 Shown::Rule => {
-                    frame.buffer_mut().set_string(0, y, "─".repeat(width as usize), Style::default().fg(Color::DarkGray));
+                    frame.buffer_mut().set_string(x0, y, "─".repeat(width as usize), Style::default().fg(Color::DarkGray));
                 }
                 Shown::Blank => {}
                 Shown::Fold { hidden } => {
-                    let text = format!("  ⋯ {hidden} more lines (wheel or Alt+PgDn) ⋯");
-                    frame.buffer_mut().set_string(0, y, text, Style::default().fg(Color::DarkGray));
+                    let text = if console {
+                        format!("  ... {hidden} more lines (Alt+PgDn) ...")
+                    } else {
+                        format!("  ⋯ {hidden} more lines (wheel or Alt+PgDn) ⋯")
+                    };
+                    let text: String = text.chars().take(width as usize).collect();
+                    frame.buffer_mut().set_string(x0, y, text, Style::default().fg(Color::DarkGray));
                 }
                 Shown::Line { block, line } => {
                     let row = blocks.list[*block].line(*line);
-                    put_row(frame.buffer_mut(), y, width, &row);
+                    put_row(frame.buffer_mut(), x0, y, width, &row);
                     if *block == live_index && live_cursor.is_some_and(|(l, _)| l == *line) {
-                        cursor = live_cursor.map(|(_, c)| Position::new(c.min(width.saturating_sub(1)), y));
+                        cursor = live_cursor.map(|(_, c)| Position::new(x0 + c.min(width.saturating_sub(1)), y));
                     }
                 }
             }
@@ -329,11 +381,11 @@ fn draw(terminal: &mut ratatui::DefaultTerminal, blocks: &mut Blocks, offset: us
     Ok(())
 }
 
-fn put_row(buf: &mut ratatui::buffer::Buffer, y: u16, width: u16, row: &blocks::Row) {
+fn put_row(buf: &mut ratatui::buffer::Buffer, x0: u16, y: u16, width: u16, row: &blocks::Row) {
     for (x, cell) in row.iter().enumerate().take(width as usize) {
         // An empty symbol is the second half of a wide character.
         if !cell.symbol.is_empty() {
-            buf[(x as u16, y)].set_symbol(&cell.symbol).set_style(cell.style);
+            buf[(x0 + x as u16, y)].set_symbol(&cell.symbol).set_style(cell.style);
         }
     }
 }
@@ -343,24 +395,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn padding_moves_the_area_and_the_mouse() {
+        assert_eq!(inner(80, 24, (2, 1)), Rect::new(2, 1, 76, 22));
+        assert_eq!(inner(3, 2, (2, 1)), Rect::new(1, 0, 1, 2), "a tiny screen keeps at least one cell");
+        let input = read_input(b"\x1b[<0;10;5M", 10, Some(vt100::MouseProtocolEncoding::Sgr), (2, 1));
+        assert_eq!(input.rest, b"\x1b[<0;8;4M", "the click is counted from the area's corner");
+        let input = read_input(b"\x1b[<0;1;5M", 10, Some(vt100::MouseProtocolEncoding::Sgr), (2, 1));
+        assert!(input.rest.is_empty(), "a click in the padding goes nowhere");
+    }
+
+    #[test]
     fn scroll_keys_are_taken_out() {
-        let input = read_input(b"a\x1b[6;2~b", 10, None);
+        let input = read_input(b"a\x1b[6;2~b", 10, None, (0, 0));
         assert_eq!(input.scroll, 10, "PgDn goes down, back to older blocks");
         assert_eq!(input.rest, b"ab");
-        let input = read_input(b"\x1b[5;3~", 10, None);
+        let input = read_input(b"\x1b[5;3~", 10, None, (0, 0));
         assert_eq!((input.scroll, input.typed), (-10, false));
-        let input = read_input(b"\x1b[5~", 10, None);
+        let input = read_input(b"\x1b\x1b[6~", 10, None, (0, 0));
+        assert_eq!((input.scroll, input.typed), (10, false), "Alt+PgDn on the Linux console");
+        let input = read_input(b"\x1b[5~", 10, None, (0, 0));
         assert_eq!(input.rest, b"\x1b[5~", "plain PgUp goes to the shell");
     }
 
     #[test]
     fn wheel_scrolls_unless_the_program_wants_the_mouse() {
         let wheel_down = b"\x1b[<65;10;5M";
-        let input = read_input(wheel_down, 10, None);
+        let input = read_input(wheel_down, 10, None, (0, 0));
         assert_eq!((input.scroll, input.rest.len(), input.typed), (3, 0, false));
-        let input = read_input(wheel_down, 10, Some(vt100::MouseProtocolEncoding::Sgr));
+        let input = read_input(wheel_down, 10, Some(vt100::MouseProtocolEncoding::Sgr), (0, 0));
         assert_eq!((input.scroll, input.rest.as_slice()), (0, wheel_down.as_slice()));
-        let input = read_input(b"\x1b[<0;10;5m", 10, Some(vt100::MouseProtocolEncoding::Default));
+        let input = read_input(b"\x1b[<0;10;5m", 10, Some(vt100::MouseProtocolEncoding::Default), (0, 0));
         assert_eq!(input.rest, vec![0x1b, b'[', b'M', 32 + 3, 32 + 10, 32 + 5], "release in the old form");
     }
 }

@@ -44,6 +44,12 @@ target/release/eyeline
 - eyeline answers the questions programs ask a terminal (cursor position,
   device attributes, version, mode queries), so they start without waiting.
 - `exit` leaves.
+- On the Linux console there is no mouse wheel: scroll with Alt+PgUp /
+  Alt+PgDn.
+- **Padding**: on the Linux console, eyeline keeps 2 columns free on the
+  left and right and 1 row at the top and bottom, so text does not touch
+  the edge of the screen. `EYELINE_PADDING=x,y` (or one number for both)
+  sets it, anywhere; `EYELINE_PADDING=0` turns it off.
 
 The shell is `$SHELL`. The prompt marks are set up for zsh: eyeline points
 `ZDOTDIR` at two small files (`shell/zshenv`, `shell/zshrc`) that read your

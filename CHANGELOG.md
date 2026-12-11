@@ -4,6 +4,16 @@ Version numbers follow `MAJOR.MINOR.PATCH`: a fix raises PATCH, a new feature
 raises MINOR. The current number is in `VERSION`; each release commit is
 tagged `vX.Y.Z`.
 
+## Unreleased
+
+- Linux console: Alt+PgUp / Alt+PgDn scroll (the console sends them as ESC
+  before the key); the fold reads "..." instead of "⋯", which console fonts
+  may lack.
+- Padding around everything eyeline draws: 2 columns left and right and 1
+  row top and bottom on the Linux console, none elsewhere;
+  `EYELINE_PADDING=x,y` (or one number) sets it anywhere. Programs get the
+  smaller size; mouse clicks are counted from the padded corner.
+
 ## 0.1.1 — 2026-12-11
 
 - Ctrl+L and `clear` clear the view: the prompt on an empty screen. After

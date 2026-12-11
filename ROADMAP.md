@@ -30,8 +30,8 @@ Current release: **0.1.1**.
 
 1. **Daily use in Ghostty**: find what breaks (prompts, completion menus,
    colors, wide characters, Ctrl+L, programs that move the cursor up).
-2. **The Linux console**: try it on a TTY (16 colors, no Shift+PgUp in some
-   setups).
+2. **The Linux console**: Alt+PgUp/PgDn and a plain fold are in; check
+   colors, the rule character and the cursor on a real TTY.
 3. **Text selection** across blocks: Shift+drag in Ghostty copies rows in
    screen order. Needs eyeline's own selection and copy (OSC 52).
 4. **Color queries** (OSC 10/11, background color): not answered yet; a
