@@ -268,7 +268,7 @@ fn run(terminal: &mut ratatui::DefaultTerminal, shell: &str) -> Result<()> {
 
         // While scrolled back, new output on top must not move the text
         // being read.
-        let total = total_rows(&mut blocks);
+        let total = total_rows(&mut blocks, rows as usize);
         if offset > 0 && total > last_total {
             offset += total - last_total;
         }
@@ -308,6 +308,7 @@ fn draw(terminal: &mut ratatui::DefaultTerminal, blocks: &mut Blocks, offset: us
                 Shown::Rule => {
                     frame.buffer_mut().set_string(0, y, "─".repeat(width as usize), Style::default().fg(Color::DarkGray));
                 }
+                Shown::Blank => {}
                 Shown::Fold { hidden } => {
                     let text = format!("  ⋯ {hidden} more lines (wheel or Alt+PgDn) ⋯");
                     frame.buffer_mut().set_string(0, y, text, Style::default().fg(Color::DarkGray));

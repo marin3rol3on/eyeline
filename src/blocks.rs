@@ -13,6 +13,9 @@ use std::num::NonZeroU16;
 const SCROLLBACK: usize = 10_000;
 
 const OSC_133: &[u8] = b"\x1b]133;";
+/// Erase the display (clear, Ctrl+L) and erase the scrollback.
+const ERASE_DISPLAY: &[u8] = b"\x1b[2J";
+const ERASE_SCROLLBACK: &[u8] = b"\x1b[3J";
 
 /// Answers to the questions programs ask the terminal (where is the cursor,
 /// what are you). Without them, a program like Helix waits until it gives
@@ -79,6 +82,9 @@ pub struct Blocks {
     cols: u16,
     /// Answers for the shell's programs, to be written back to them.
     pub replies: Vec<u8>,
+    /// Blocks before this index were cleared (clear, Ctrl+L): out of the live
+    /// view, below one empty screen, like a terminal's scrollback.
+    pub cleared: usize,
 }
 
 fn size(n: u16) -> NonZeroU16 {
@@ -213,7 +219,7 @@ impl Block {
 
 impl Blocks {
     pub fn new(rows: u16, cols: u16) -> Self {
-        Self { list: vec![Block::new(rows, cols)], pending: Vec::new(), rows, cols, replies: Vec::new() }
+        Self { list: vec![Block::new(rows, cols)], pending: Vec::new(), rows, cols, replies: Vec::new(), cleared: 0 }
     }
 
     pub fn live(&mut self) -> &mut Block {
@@ -228,7 +234,40 @@ impl Blocks {
         }
     }
 
-    fn write(&mut self, bytes: &[u8]) {
+    /// Sends output to the live block. Erasing the display on the normal
+    /// screen (clear, Ctrl+L) clears the view, not only the live block:
+    /// older blocks go out of view. Erasing the scrollback drops them.
+    /// Full-screen programs erase their own screen all the time; that is
+    /// theirs and changes nothing here.
+    fn write(&mut self, mut bytes: &[u8]) {
+        while !bytes.is_empty() {
+            let next = [ERASE_DISPLAY, ERASE_SCROLLBACK]
+                .iter()
+                .filter_map(|seq| bytes.windows(seq.len()).position(|w| w == *seq).map(|at| (at + seq.len(), *seq)))
+                .min();
+            let Some((end, seq)) = next else {
+                self.process(bytes);
+                return;
+            };
+            self.process(&bytes[..end]);
+            bytes = &bytes[end..];
+            let normal_screen = self.live().screen().is_some_and(|s| !s.alternate_screen());
+            if normal_screen {
+                let live = self.list.len() - 1;
+                if seq == ERASE_SCROLLBACK {
+                    self.list.drain(..live);
+                    self.cleared = 0;
+                } else {
+                    self.cleared = live;
+                }
+                if let Some(parser) = self.live().parser.as_mut() {
+                    parser.screen_mut().clear_scrollback();
+                }
+            }
+        }
+    }
+
+    fn process(&mut self, bytes: &[u8]) {
         if bytes.is_empty() {
             return;
         }
@@ -271,8 +310,13 @@ impl Blocks {
         loop {
             let found = self.pending.windows(OSC_133.len()).position(|w| w == OSC_133);
             let Some(start) = found else {
-                // Hold back a tail that may be the start of a mark.
-                let keep = (1..OSC_133.len()).rev().find(|&k| self.pending.ends_with(&OSC_133[..k])).unwrap_or(0);
+                // Hold back a tail that may be the start of a mark or of an
+                // erase.
+                let keep = [OSC_133, ERASE_DISPLAY, ERASE_SCROLLBACK]
+                    .iter()
+                    .filter_map(|seq| (1..seq.len()).rev().find(|&k| self.pending.ends_with(&seq[..k])))
+                    .max()
+                    .unwrap_or(0);
                 let cut = self.pending.len() - keep;
                 let out: Vec<u8> = self.pending.drain(..cut).collect();
                 self.write(&out);
@@ -299,13 +343,15 @@ impl Blocks {
     }
 }
 
-/// One row on screen: a line of a block, the rule between blocks, or the
-/// fold that stands for the middle of a block too tall for the screen.
+/// One row on screen: a line of a block, the rule between blocks, the fold
+/// that stands for the middle of a block too tall for the screen, or an
+/// empty row (the cleared screen).
 #[derive(Debug, PartialEq)]
 pub enum Shown {
     Line { block: usize, line: usize },
     Rule,
     Fold { hidden: usize },
+    Blank,
 }
 
 /// The rows to draw, newest block first, `height` rows from `offset`.
@@ -314,22 +360,42 @@ pub enum Shown {
 /// head (prompt and command) and its last lines, with a fold between them,
 /// so the end of every output (the newest text, the summary, the error) is
 /// in view. Scrolled (offset > 0), every block is shown whole.
+///
+/// Cleared blocks come after the rest is padded to one screen height, so
+/// after a clear the screen below the prompt is empty, and scrolling down
+/// still reaches them.
 pub fn layout(blocks: &mut Blocks, height: usize, offset: usize) -> Vec<Shown> {
     let mut out = Vec::new();
     let mut skip = offset;
+    let mut virt = 0usize; // rows passed, shown or skipped
     let mut first = true;
+    let mut padded = false;
+    let cleared = blocks.cleared;
+    let mut emit = |row: Shown, out: &mut Vec<Shown>, virt: &mut usize| {
+        *virt += 1;
+        if skip > 0 {
+            skip -= 1;
+        } else {
+            out.push(row);
+        }
+    };
     for index in (0..blocks.list.len()).rev() {
+        if out.len() >= height {
+            break;
+        }
         let block = &mut blocks.list[index];
         let len = block.len();
         if len == 0 {
             continue;
         }
-        if !first {
-            if skip > 0 {
-                skip -= 1;
-            } else {
-                out.push(Shown::Rule);
+        if index < cleared && !padded {
+            padded = true;
+            while virt < height && out.len() < height {
+                emit(Shown::Blank, &mut out, &mut virt);
             }
+        }
+        if !first {
+            emit(Shown::Rule, &mut out, &mut virt);
         }
         first = false;
         let room = height.saturating_sub(out.len());
@@ -347,26 +413,32 @@ pub fn layout(blocks: &mut Blocks, height: usize, offset: usize) -> Vec<Shown> {
         };
         for row in rows {
             if out.len() >= height {
-                return out;
+                break;
             }
-            if skip > 0 {
-                skip -= 1;
-                continue;
-            }
-            out.push(row);
-        }
-        if out.len() >= height {
-            break;
+            emit(row, &mut out, &mut virt);
         }
     }
     out.truncate(height);
     out
 }
 
-/// Rows in the full (scrolled) layout of every block.
-pub fn total_rows(blocks: &mut Blocks) -> usize {
-    let lens: Vec<usize> = blocks.list.iter_mut().map(|b| b.len()).filter(|&n| n > 0).collect();
-    lens.iter().sum::<usize>() + lens.len().saturating_sub(1)
+/// Rows in the full (scrolled) layout of every block, as `layout` walks it.
+pub fn total_rows(blocks: &mut Blocks, height: usize) -> usize {
+    let cleared = blocks.cleared;
+    let (mut shown, mut hidden) = (Vec::new(), Vec::new());
+    for (index, block) in blocks.list.iter_mut().enumerate() {
+        let len = block.len();
+        if len > 0 {
+            if index < cleared { hidden.push(len) } else { shown.push(len) }
+        }
+    }
+    let shown_rows = shown.iter().sum::<usize>() + shown.len().saturating_sub(1);
+    if hidden.is_empty() {
+        return shown_rows;
+    }
+    // Padding to one screen, then the cleared blocks, each after a rule
+    // (but the first when nothing is above the padding).
+    shown_rows.max(height) + hidden.iter().sum::<usize>() + hidden.len() - usize::from(shown.is_empty())
 }
 
 #[cfg(test)]
@@ -383,6 +455,7 @@ mod tests {
             .map(|s| match s {
                 Shown::Rule => "---".to_string(),
                 Shown::Fold { hidden } => format!("... {hidden}"),
+                Shown::Blank => String::new(),
                 Shown::Line { block, line } => text(&blocks.list[block].line(line)),
             })
             .collect()
@@ -459,11 +532,43 @@ mod tests {
     }
 
     #[test]
+    fn clear_empties_the_view_and_keeps_old_blocks_below() {
+        let mut b = Blocks::new(4, 40);
+        b.feed(b"\x1b]133;A\x07$ echo one\r\none\r\n");
+        b.feed(b"\x1b]133;A\x07$ ");
+        // Ctrl+L at the prompt: zsh erases the display and draws the prompt.
+        b.feed(b"\x1b[H\x1b[2J$ ");
+        assert_eq!(shown_text(&mut b, 4, 0), vec!["$", "", "", ""]);
+        // Scrolling down reaches the old block after one empty screen.
+        assert_eq!(total_rows(&mut b, 4), 4 + 1 + 2);
+        assert_eq!(shown_text(&mut b, 4, 3), vec!["", "---", "$ echo one", "one"]);
+        assert_eq!(layout(&mut b, 4, 3).len(), 4);
+    }
+
+    #[test]
+    fn clear_split_across_reads_and_erase_scrollback() {
+        let mut b = Blocks::new(4, 40);
+        b.feed(b"\x1b]133;A\x07$ echo one\r\none\r\n\x1b]133;A\x07$ clear\r\n\x1b[H\x1b[2");
+        b.feed(b"J\x1b[3J");
+        assert_eq!(b.list.len(), 1, "erasing the scrollback drops the old blocks");
+        b.feed(b"\x1b]133;A\x07$ ");
+        assert_eq!(shown_text(&mut b, 4, 0), vec!["$"]);
+    }
+
+    #[test]
+    fn a_full_screen_program_clearing_its_screen_changes_nothing() {
+        let mut b = Blocks::new(4, 40);
+        b.feed(b"\x1b]133;A\x07$ echo one\r\none\r\n\x1b]133;A\x07$ hx\r\n");
+        b.feed(b"\x1b[?1049h\x1b[2J\x1b[3Jediting\x1b[?1049l");
+        assert_eq!((b.list.len(), b.cleared), (2, 0));
+    }
+
+    #[test]
     fn blank_blocks_are_not_shown() {
         let mut b = Blocks::new(5, 40);
         b.feed(b"\r\n\r\n\x1b]133;A\x07$ ");
         assert_eq!(shown_text(&mut b, 5, 0), vec!["$"]);
-        assert_eq!(total_rows(&mut b), 1);
+        assert_eq!(total_rows(&mut b, 5), 1);
     }
 
     #[test]

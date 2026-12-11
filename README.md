@@ -22,6 +22,8 @@ else.
   and shows its last lines, with "⋯ N more lines" between them, so the end
   of every output (the newest text, a summary, an error) stays in view.
 - Full-screen programs (vim, less, htop) are drawn as they draw themselves.
+- **Ctrl+L** leaves the prompt on an empty screen; older blocks wait below
+  it, one screen down. **`clear`** also erases them, as in any terminal.
 - Older blocks are kept as plain text and their terminal state is dropped,
   so a long session costs only the text it holds.
 

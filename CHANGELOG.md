@@ -4,6 +4,14 @@ Version numbers follow `MAJOR.MINOR.PATCH`: a fix raises PATCH, a new feature
 raises MINOR. The current number is in `VERSION`; each release commit is
 tagged `vX.Y.Z`.
 
+## Unreleased
+
+- Ctrl+L and `clear` clear the view: the prompt on an empty screen. After
+  Ctrl+L the older blocks are below one empty screen, reachable by
+  scrolling; `clear` also erases the scrollback (as in other terminals),
+  so they are gone. Full-screen programs clearing their own screen change
+  nothing.
+
 ## 0.1.0 — 2026-12-11
 
 - First prototype: the shell's output in blocks, newest on top, inside any
