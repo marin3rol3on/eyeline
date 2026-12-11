@@ -1,6 +1,6 @@
 # Roadmap
 
-Current release: **0.1.0**.
+Current release: **0.1.1**.
 
 ## Done
 
@@ -20,6 +20,11 @@ Current release: **0.1.0**.
   paste).
 - Tested in a pseudo-terminal: three commands, `seq`, `tree`, `less`, `hx`,
   `exit`.
+
+### 0.1.1: clear
+
+- Ctrl+L and `clear` clear the view; Ctrl+L keeps older blocks below one
+  empty screen, `clear` erases them.
 
 ## Next
 

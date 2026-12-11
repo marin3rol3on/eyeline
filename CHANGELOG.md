@@ -4,7 +4,7 @@ Version numbers follow `MAJOR.MINOR.PATCH`: a fix raises PATCH, a new feature
 raises MINOR. The current number is in `VERSION`; each release commit is
 tagged `vX.Y.Z`.
 
-## Unreleased
+## 0.1.1 — 2026-12-11
 
 - Ctrl+L and `clear` clear the view: the prompt on an empty screen. After
   Ctrl+L the older blocks are below one empty screen, reachable by
