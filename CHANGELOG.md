@@ -4,7 +4,7 @@ Version numbers follow `MAJOR.MINOR.PATCH`: a fix raises PATCH, a new feature
 raises MINOR. The current number is in `VERSION`; each release commit is
 tagged `vX.Y.Z`.
 
-## Unreleased
+## 0.1.2 — 2026-12-11
 
 - Linux console: Alt+PgUp / Alt+PgDn scroll (the console sends them as ESC
   before the key); the fold reads "..." instead of "⋯", which console fonts

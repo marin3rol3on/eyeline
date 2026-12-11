@@ -1,6 +1,6 @@
 # Roadmap
 
-Current release: **0.1.1**.
+Current release: **0.1.2**.
 
 ## Done
 
@@ -25,6 +25,11 @@ Current release: **0.1.1**.
 
 - Ctrl+L and `clear` clear the view; Ctrl+L keeps older blocks below one
   empty screen, `clear` erases them.
+
+### 0.1.2: the Linux console
+
+- Alt+PgUp/PgDn in the console's form, a plain fold, padding (2 columns,
+  1 row) so text does not touch the screen edge.
 
 ## Next
 

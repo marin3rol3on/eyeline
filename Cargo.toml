@@ -1,6 +1,6 @@
 [package]
 name = "eyeline"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "A terminal with the newest output on top, where the eyes (and the camera) are"
 license = "Proprietary"
