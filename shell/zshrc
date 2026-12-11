@@ -1,0 +1,14 @@
+# eyeline zsh integration, step 2: read the user's .zshrc, give ZDOTDIR back,
+# then mark where each prompt starts (OSC 133;A) and where a command's output
+# starts (OSC 133;C): the same marks Ghostty, kitty and others use. eyeline
+# starts a new block at every prompt, and keeps a block's prompt and command
+# in view while its output runs long.
+ZDOTDIR=${EYELINE_USER_ZDOTDIR:-$HOME}
+unset EYELINE_ZDOTDIR EYELINE_USER_ZDOTDIR
+[[ -f $ZDOTDIR/.zshrc ]] && source $ZDOTDIR/.zshrc
+
+_eyeline_prompt_mark() { print -n '\e]133;A\a' }
+_eyeline_output_mark() { print -n '\e]133;C\a' }
+typeset -ga precmd_functions preexec_functions
+precmd_functions=(${precmd_functions:#_eyeline_prompt_mark} _eyeline_prompt_mark)
+preexec_functions=(${preexec_functions:#_eyeline_output_mark} _eyeline_output_mark)

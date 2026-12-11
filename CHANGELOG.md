@@ -1,0 +1,13 @@
+# Changelog
+
+Version numbers follow `MAJOR.MINOR.PATCH`: a fix raises PATCH, a new feature
+raises MINOR. The current number is in `VERSION`; each release commit is
+tagged `vX.Y.Z`.
+
+## 0.1.0 — 2026-12-11
+
+- First prototype: the shell's output in blocks, newest on top, inside any
+  terminal. zsh prompt marks set up automatically. Full-screen programs as
+  they are. Long blocks folded so their end stays in view. Scrollback with
+  the mouse wheel and Alt+PgUp/PgDn. Terminal queries answered, so programs
+  like Helix start without waiting.

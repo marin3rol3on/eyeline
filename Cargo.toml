@@ -1,0 +1,13 @@
+[package]
+name = "eyeline"
+version = "0.1.0"
+edition = "2021"
+description = "A terminal with the newest output on top, where the eyes (and the camera) are"
+license = "Proprietary"
+publish = false
+
+[dependencies]
+anyhow = "1"
+portable-pty = "0.9"
+ratatui = "0.30"
+vt100 = "0.18"

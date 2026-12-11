@@ -1,0 +1,46 @@
+# Roadmap
+
+Current release: **0.1.0**.
+
+## Done
+
+### 0.1.0: first prototype
+
+- Runs the shell on a pseudo-terminal inside any terminal (Ghostty, the Linux
+  console).
+- Blocks cut at zsh prompt marks (OSC 133;A), newest first; a long running
+  block keeps its prompt and command on top (OSC 133;C) and shows its
+  latest lines.
+- Full-screen programs drawn as they are (alternate screen).
+- Long blocks folded: prompt and command on top, the last lines below.
+- Scrollback with the mouse wheel and Alt+PgUp/PgDn; the view holds still
+  while new output arrives. The mouse goes to programs that ask for it.
+- Answers terminal queries (Helix opened in 0.2 s in a test).
+- Input modes mirrored to the outer terminal (cursor keys, keypad, bracketed
+  paste).
+- Tested in a pseudo-terminal: three commands, `seq`, `tree`, `less`, `hx`,
+  `exit`.
+
+## Next
+
+1. **Daily use in Ghostty**: find what breaks (prompts, completion menus,
+   colors, wide characters, Ctrl+L, programs that move the cursor up).
+2. **The Linux console**: try it on a TTY (16 colors, no Shift+PgUp in some
+   setups).
+3. **Text selection** across blocks: Shift+drag in Ghostty copies rows in
+   screen order. Needs eyeline's own selection and copy (OSC 52).
+4. **Color queries** (OSC 10/11, background color): not answered yet; a
+   program that waits for them starts slowly.
+5. **Window title, bell, cursor shape** passed through to the outer terminal.
+6. **Bash** prompt marks (PROMPT_COMMAND), and fish.
+7. **Resize**: older blocks keep the width they were made at; long lines are
+   cut, not rewrapped.
+8. A block longer than 10,000 lines loses its oldest lines.
+
+## Later
+
+- **Its own window** (no outer terminal), once the layout has proven itself in
+  daily use: a GPU text renderer, or the layout brought into Ghostty
+  (fork, or libghostty when it is ready).
+- **Its own console** on the TTYs, in place of the kernel's (a kmscon-like
+  userspace console), so the framebuffer gets it without logging in first.

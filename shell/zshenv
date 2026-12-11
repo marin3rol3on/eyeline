@@ -1,0 +1,6 @@
+# eyeline zsh integration, step 1: zsh found this file because eyeline set
+# ZDOTDIR to its own directory. Read the user's own .zshenv as usual.
+EYELINE_ZDOTDIR=$ZDOTDIR
+ZDOTDIR=${EYELINE_USER_ZDOTDIR:-$HOME}
+[[ -f $ZDOTDIR/.zshenv ]] && source $ZDOTDIR/.zshenv
+ZDOTDIR=$EYELINE_ZDOTDIR
