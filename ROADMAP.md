@@ -37,8 +37,10 @@ Current release: **0.1.2**.
    colors, wide characters, Ctrl+L, programs that move the cursor up).
 2. **The Linux console**: Alt+PgUp/PgDn and a plain fold are in; check
    colors, the rule character and the cursor on a real TTY.
-3. **Text selection** across blocks: Shift+drag in Ghostty copies rows in
-   screen order. Needs eyeline's own selection and copy (OSC 52).
+3. **Text selection stays with the terminal** (decided 2026-12-11): Shift+drag
+   in Ghostty. eyeline takes the mouse for the wheel; rebuilding selection
+   inside eyeline would only move the trade-off (tried as 0.2.0, parked on
+   the `selection` branch). The real fix is the native fork below.
 4. **Color queries** (OSC 10/11, background color): not answered yet; a
    program that waits for them starts slowly.
 5. **Window title, bell, cursor shape** passed through to the outer terminal.
@@ -49,8 +51,13 @@ Current release: **0.1.2**.
 
 ## Later
 
-- **Its own window** (no outer terminal), once the layout has proven itself in
-  daily use: a GPU text renderer, or the layout brought into Ghostty
-  (fork, or libghostty when it is ready).
+- **Its own window, natively**: a fork of **Rio** with this layout built in,
+  so selection, scrolling, links and images work the way the terminal does
+  them. Spec: `~/coding/projects/eyeline-rio` (blocks.rs and its tests carry
+  over as the view map's rules). Waiting on daily use of stock Rio.
+- **libghostty-vt as the parser**, in place of the `vt100` crate: Ghostty's
+  terminal core as a library (Rust binding `libghostty-vt-sys`). More programs
+  would draw correctly, and its answers to terminal queries would replace
+  eyeline's own (the Helix fix). Wait until its API is stable.
 - **Its own console** on the TTYs, in place of the kernel's (a kmscon-like
   userspace console), so the framebuffer gets it without logging in first.
